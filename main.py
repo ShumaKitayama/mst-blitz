@@ -3,25 +3,37 @@ from os import listdir
 
 def mst(data):
     """Return the exact MST weight, or -1 if the graph is disconnected."""
-    tokens = iter(list(map(int, data.split())))
-    n = next(tokens)
-    m = next(tokens)
-    remaining = n - 1
+    fields = map(int, data.split())
+    vertex_count = next(fields)
+    edge_count = next(fields)
+    remaining = vertex_count - 1
     if remaining == 0:
         return 0
-    if m < remaining:
+    if edge_count < remaining:
         return -1
 
-    # The two 16-bit endpoints occupy the low bits, below the weight.
-    edges = [(w << 32) | (u << 16) | v
-             for u, v, w in zip(tokens, tokens, tokens) if u != v]
-    edges.sort()
-    # Non-roots store a parent index. Roots store their negative component size.
-    parent = [-1] * n
+    # Keep each edge in a single integer so sorting orders it by signed weight.
+    endpoint_bits = remaining.bit_length()
+    endpoint_mask = (1 << endpoint_bits) - 1
+    weight_shift = 2 * endpoint_bits
+    edges = [
+        (weight << weight_shift) | (u << endpoint_bits) | v
+        for u, v, weight in zip(fields, fields, fields)
+        if u != v
+    ]
+    usable_edges = len(edges)
+    if usable_edges < remaining:
+        return -1
+    # With exactly n - 1 usable edges, any spanning tree must use all of them.
+    if usable_edges > remaining:
+        edges.sort()
+
+    # Roots store negative component sizes. Other entries point to parents.
+    parent = [-1] * vertex_count
     total = 0
     for edge in edges:
-        u = (edge >> 16) & 0xFFFF
-        v = edge & 0xFFFF
+        u = (edge >> endpoint_bits) & endpoint_mask
+        v = edge & endpoint_mask
         p = parent[u]
         while p >= 0:
             grandparent = parent[p]
@@ -30,23 +42,25 @@ def mst(data):
                 break
             parent[u] = grandparent
             u = grandparent
-            p = parent[u]
-        p = parent[v]
-        while p >= 0:
-            grandparent = parent[p]
+            p = parent[grandparent]
+        q = parent[v]
+        while q >= 0:
+            grandparent = parent[q]
             if grandparent < 0:
-                v = p
+                v = q
                 break
             parent[v] = grandparent
             v = grandparent
-            p = parent[v]
+            q = parent[grandparent]
         if u == v:
             continue
-        if parent[u] > parent[v]:
+        u_size = parent[u]
+        v_size = parent[v]
+        if u_size > v_size:
             u, v = v, u
-        parent[u] += parent[v]
+        parent[u] = u_size + v_size
         parent[v] = u
-        total += edge >> 32
+        total += edge >> weight_shift
         remaining -= 1
         if remaining == 0:
             return total
@@ -54,10 +68,11 @@ def mst(data):
 
 
 def main():
-    name, = listdir("/input")
-    with open("/input/" + name, "rb") as source:
+    input_name, = listdir("/input")
+    output_name = input_name[:-3] + ".out"
+    with open(f"/input/{input_name}", "rb") as source:
         result = mst(source.read())
-    with open("/output/" + name[:-3] + ".out", "w") as target:
+    with open(f"/output/{output_name}", "w") as target:
         target.write(f"{result}\n")
 
 
